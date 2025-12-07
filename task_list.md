@@ -1,41 +1,49 @@
-- [ ] `file_size`
-- [ ] `title_chars`
-- [ ] `encrypted`
-- [ ] `metadata_size`
-- [ ] `page_count`
-- [ ] `valid_pdf_headers`
-- [ ] `image_count`
-- [ ] `text_length`
-- [ ] `object_count`
-- [ ] `font_object_count`
-- [ ] `embedded_file_count`  1
-- [ ] `average_embedded_file_count` 1
-- [ ] `stream_count` 2
-- [ ] `endstream_count` 2
-- [ ] `average_stream_size` 2
-- [ ] `entropy_of_streams` 2
-- [ ] `xref_count` 3
-- [ ] `xref_entries` 3
+- [ ] `file_size` ✅
+- [ ] `title_chars` ✅
+- [ ] `encrypted` ✅
+- [ ] `metadata_size` ✅
+- [ ] `page_count` ✅
+- [ ] `valid_pdf_headers` **BINARY**
+- [ ] `image_count` ✅ 🧑‍🚒
+- [ ] `text_length` ✅ 
+- [ ] `object_count` ❌ 🧑‍🚒
+- [ ] `font_object_count` ✅ 🧑‍🚒
+- [x] `embedded_file_count`  ALL ZEROES
+- [x] `average_embedded_file_count` All ZEROES
+- [ ] `stream_count`  🧑‍🚒 👨🏻‍⚖️
+- [ ] `endstream_count`  👨🏻‍⚖️ 🧑‍🚒
+- [ ] `average_stream_size`  👨🏻‍⚖️ 
+- [ ] `entropy_of_streams`  👨🏻‍⚖️
+- [x] `xref_count`  ALL ZEROES
+- [x] `xref_entries`  ALL ZEROES
 - [ ] `name_obsfucations` **
-- [ ] `total_filters`
-- [ ] `nested_filter_objects`
-- [ ] `objstm_count`
-- [ ] `js_count`
-- [ ] `javascript_count`
-- [ ] `uri_count`
-- [ ] `uses_nonstandard_port`
-- [ ] `action_count`
-- [ ] `aa_count`
-- [ ] `openaction_count`
-- [ ] `launch_count`
-- [ ] `submitform_count`
-- [ ] `acroform_count`
-- [ ] `xfa_count`
-- [ ] `jbig2decode_count`
-- [ ] `colors_count`
-- [ ] `richmedia_count`
-- [ ] `trailer_count`
-- [ ] `startxref_count`
+- [ ] `total_filters` (How Objects are stored inside PDF, e.g. Images) ✅ 1️⃣
+- [ ] `nested_filter_objects` ✅ 1️⃣
+- [ ] `objstm_count` 👨🏻‍⚖️ 🧑‍🚒
+- [ ] `js_count` 🧑‍🚒 ❓
+- [ ] `javascript_count` ❓
+- [ ] `uri_count` 🧑‍🚒
+- [ ] `uses_nonstandard_port` 
+- [ ] `action_count` 🧑‍🚒 💧 Total Number of actions
+- [ ] `aa_count`  💧
+- [ ] `openaction_count` 💧 
+- [ ] `launch_count` 💧 
+- [x] `submitform_count` 💧 🔥 ALL ZEROES
+- [ ] `acroform_count` 🔥
+- [ ] `xfa_count`  🔥
+- [x] `jbig2decode_count`  1️⃣ ALL ZEROES
+- [ ] `colors_count` ✅
+- [ ] `richmedia_count` 🧑‍🚒 (Only 6 counts)
+- [x] `trailer_count` ALL ZEROES
+- [x] `startxref_count` ALL ZEROES
 - [ ] `has_multiple_behavioral_keywords_in_one_object`
-- [ ] `user_ocr`
-- [ ] `label`
+- [ ] `user_ocr` BINARY
+- [ ] `label` ✅
+
+
+Task List
+- Plot `js_count` with `javascript_count`
+- Investigate Action Counts
+- Investigate Total Object Counts
+- 
+
