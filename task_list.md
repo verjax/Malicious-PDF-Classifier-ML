@@ -1,0 +1,41 @@
+- [ ] `file_size`
+- [ ] `title_chars`
+- [ ] `encrypted`
+- [ ] `metadata_size`
+- [ ] `page_count`
+- [ ] `valid_pdf_headers`
+- [ ] `image_count`
+- [ ] `text_length`
+- [ ] `object_count`
+- [ ] `font_object_count`
+- [ ] `embedded_file_count`  1
+- [ ] `average_embedded_file_count` 1
+- [ ] `stream_count` 2
+- [ ] `endstream_count` 2
+- [ ] `average_stream_size` 2
+- [ ] `entropy_of_streams` 2
+- [ ] `xref_count` 3
+- [ ] `xref_entries` 3
+- [ ] `name_obsfucations` **
+- [ ] `total_filters`
+- [ ] `nested_filter_objects`
+- [ ] `objstm_count`
+- [ ] `js_count`
+- [ ] `javascript_count`
+- [ ] `uri_count`
+- [ ] `uses_nonstandard_port`
+- [ ] `action_count`
+- [ ] `aa_count`
+- [ ] `openaction_count`
+- [ ] `launch_count`
+- [ ] `submitform_count`
+- [ ] `acroform_count`
+- [ ] `xfa_count`
+- [ ] `jbig2decode_count`
+- [ ] `colors_count`
+- [ ] `richmedia_count`
+- [ ] `trailer_count`
+- [ ] `startxref_count`
+- [ ] `has_multiple_behavioral_keywords_in_one_object`
+- [ ] `user_ocr`
+- [ ] `label`
