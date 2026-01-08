@@ -1,18 +1,10 @@
 """
-Model Import Script
-===================
-Imports a trained model from .pickle/.pkl file and integrates it into the pipeline.
+Model Import
 
-This script:
-1. Loads the pickle file
-2. Inspects what features it expects
-3. Verifies compatibility with our preprocessing
-4. Saves it in our versioned format (models/v{version}/)
-5. Tests predictions to ensure everything works
+Loads a trained model and checks if it works with our pipeline.
 
 Usage:
-    python src/import_model.py model.pkl --version 2.0.0
-    python src/import_model.py model.pickle --version 2.0.0 --test
+    python src/import_model.py model.joblib --test
 """
 
 import sys
@@ -42,35 +34,134 @@ logger = logging.getLogger(__name__)
 
 
 class ModelImporter:
-    """Import and convert trained models to pipeline format."""
+    """Loads a model and checks compatibility with our preprocessing."""
 
-    def __init__(self, model_version: str = "2.0.0"):
-        self.model_version = model_version
-        self.model_dir = Path(f"models/v{model_version}")
-        self.pipeline = PDFPreprocessingPipeline()
+    def __init__(self):
+        self.model_dir = Path("models")
+        self.pipeline = None  # Will be fitted during import
+
+    def load_model_file(self, model_path: str):
+        """Try joblib first, then pickle as fallback."""
+        logger.info(f"Loading model from {model_path}...")
+
+        model_path = Path(model_path)
+        if not model_path.exists():
+            raise FileNotFoundError(f"Model file not found: {model_path}")
+
+        try:
+            model = joblib.load(model_path)
+            logger.info("  ✅ Loaded with joblib")
+            return model
+        except Exception as e1:
+            try:
+                with open(model_path, 'rb') as f:
+                    model = pickle.load(f)
+                logger.info("  ✅ Loaded with pickle")
+                return model
+            except Exception as e2:
+                raise Exception(f"Failed to load model. Joblib error: {e1}, Pickle error: {e2}")
 
     def load_pickle(self, pickle_path: str):
-        """Load model from pickle file."""
-        logger.info(f"Loading model from {pickle_path}...")
+        """Old name - just calls load_model_file."""
+        return self.load_model_file(pickle_path)
 
-        pickle_path = Path(pickle_path)
-        if not pickle_path.exists():
-            raise FileNotFoundError(f"Pickle file not found: {pickle_path}")
+    def extract_model_from_dict(self, obj):
+        """
+        Extract actual model from various dict formats.
 
-        # Try loading with pickle
-        try:
-            with open(pickle_path, 'rb') as f:
-                model = pickle.load(f)
-            logger.info("  ✅ Loaded with pickle")
-        except Exception as e:
-            # Try with joblib (some "pickle" files are actually joblib)
-            try:
-                model = joblib.load(pickle_path)
-                logger.info("  ✅ Loaded with joblib")
-            except Exception as e2:
-                raise Exception(f"Failed to load model. Pickle error: {e}, Joblib error: {e2}")
+        Handles common patterns:
+        - {'model': actual_model}
+        - {'best_model': actual_model}
+        - {'estimator': actual_model}
+        - {'clf': actual_model}
+        - {'classifier': actual_model}
+        - {'pipeline': actual_model}
+        - Multiple models: returns the first one found
 
-        return model
+        Args:
+            obj: Loaded object (might be dict, model, or something else)
+
+        Returns:
+            Extracted model or original object
+        """
+        if not isinstance(obj, dict):
+            return obj
+
+        logger.info("  📦 Detected dict wrapper, extracting model...")
+
+        # Common keys for models
+        model_keys = [
+            'model', 'best_model', 'estimator', 'clf', 'classifier',
+            'pipeline', 'trained_model', 'final_model'
+        ]
+
+        # Try common keys first
+        for key in model_keys:
+            if key in obj:
+                logger.info(f"  ✅ Found model at key: '{key}'")
+                return obj[key]
+
+        # Look for anything with 'predict' method (likely a model)
+        for key, value in obj.items():
+            if hasattr(value, 'predict'):
+                logger.info(f"  ✅ Found model-like object at key: '{key}'")
+                return value
+
+        # If dict has sklearn Pipeline attributes, it might be the model itself
+        if hasattr(obj, 'predict'):
+            logger.info("  ✅ Dict has predict method, using as-is")
+            return obj
+
+        # Last resort: show what's in the dict
+        logger.warning("  ⚠️  Could not find model in dict!")
+        logger.warning(f"  Available keys: {list(obj.keys())}")
+
+        # Try to be helpful
+        if len(obj) == 1:
+            only_key = list(obj.keys())[0]
+            only_value = obj[only_key]
+            if hasattr(only_value, 'predict'):
+                logger.info(f"  ✅ Using only value at '{only_key}'")
+                return only_value
+
+        raise ValueError(
+            f"Could not extract model from dict. Available keys: {list(obj.keys())}. "
+            f"Please save model directly or use one of these keys: {model_keys}"
+        )
+
+    def extract_classifier_from_pipeline(self, model):
+        """
+        If model is a Pipeline with built-in scaler, extract just the classifier.
+        This ensures we can use our own preprocessing consistently.
+
+        Args:
+            model: Model (might be Pipeline or standalone classifier)
+
+        Returns:
+            Classifier (with note about extraction if applicable)
+        """
+        if not hasattr(model, 'named_steps'):
+            return model  # Not a pipeline, return as-is
+
+        steps = model.named_steps
+
+        # Check if pipeline has a scaler
+        has_scaler = any(
+            'scaler' in name.lower() or 'standard' in name.lower() or 'robust' in name.lower()
+            for name in steps.keys()
+        )
+
+        if not has_scaler:
+            return model  # No scaler, can use pipeline as-is
+
+        # Extract the last step (usually the classifier)
+        last_step_name = list(steps.keys())[-1]
+        classifier = steps[last_step_name]
+
+        logger.info(f"  🔧 Extracting classifier '{last_step_name}' from Pipeline")
+        logger.info(f"     Built-in scaler will be ignored - using our StandardScaler instead")
+
+        return classifier
 
     def inspect_model(self, model):
         """Inspect model to understand what it expects."""
@@ -84,6 +175,21 @@ class ModelImporter:
 
         # Try to get feature information
         feature_info = {}
+
+        # Check for sklearn Pipeline
+        if hasattr(model, 'named_steps'):
+            logger.info(f"Pipeline detected with steps: {list(model.named_steps.keys())}")
+            feature_info['is_pipeline'] = True
+            feature_info['pipeline_steps'] = list(model.named_steps.keys())
+
+            # Check if pipeline has built-in scaler
+            for step_name, step in model.named_steps.items():
+                if 'scaler' in step_name.lower() or 'standard' in step_name.lower() or 'robust' in step_name.lower():
+                    scaler_type = type(step).__name__
+                    logger.info(f"  ⚠️  Pipeline has built-in scaler: {scaler_type}")
+                    logger.info(f"     Our pipeline will use StandardScaler instead")
+                    feature_info['has_builtin_scaler'] = True
+                    feature_info['builtin_scaler_type'] = scaler_type
 
         # Check for sklearn models
         if hasattr(model, 'n_features_in_'):
@@ -107,23 +213,43 @@ class ModelImporter:
 
         return model_type, feature_info
 
-    def verify_compatibility(self, model, feature_info):
+    def verify_compatibility(self, model, feature_info, test_csv: str):
         """Verify model is compatible with our preprocessing."""
         logger.info("\n" + "=" * 80)
         logger.info("COMPATIBILITY CHECK")
         logger.info("=" * 80)
 
+        # Fit the pipeline on the dataset to learn transformation caps
+        logger.info(f"Fitting preprocessing pipeline on {test_csv}...")
+        df = pl.read_csv(test_csv)
+
+        # Detect how many features the model expects
+        n_features = None
+        if 'n_features' in feature_info:
+            n_features = feature_info['n_features']
+            logger.info(f"Model expects: {n_features} features")
+
+            # Determine preprocessing mode
+            if n_features == 32:
+                logger.info(f"  ℹ️  Using 32-feature mode (no sparse feature removal)")
+            elif n_features == 28:
+                logger.info(f"  ℹ️  Using 28-feature mode (with sparse feature removal)")
+            else:
+                logger.warning(f"  ⚠️  Unusual feature count: {n_features} (expected 28 or 32)")
+
+        # Create pipeline with appropriate feature count
+        self.pipeline = PDFPreprocessingPipeline(n_features=n_features)
+        self.pipeline.fit(df)
+        logger.info("  ✅ Pipeline fitted and caps learned")
+
         our_features = self.pipeline.get_feature_names()
         logger.info(f"Our preprocessing outputs: {len(our_features)} features")
 
-        if 'n_features' in feature_info:
-            expected = feature_info['n_features']
-            logger.info(f"Model expects: {expected} features")
-
-            if expected == len(our_features):
+        if n_features:
+            if n_features == len(our_features):
                 logger.info("✅ Feature count matches!")
             else:
-                logger.warning(f"⚠️  Feature count mismatch! Model expects {expected}, we provide {len(our_features)}")
+                logger.warning(f"⚠️  Feature count mismatch! Model expects {n_features}, we provide {len(our_features)}")
 
         if 'feature_names' in feature_info:
             model_features = feature_info['feature_names']
@@ -210,28 +336,46 @@ class ModelImporter:
             json.dump(self.pipeline.get_feature_names(), f, indent=2)
         logger.info(f"  ✅ Features saved: {features_path}")
 
+        # Save transformation caps (critical for predictions!)
+        caps_path = self.model_dir / "caps.json"
+        with open(caps_path, "w") as f:
+            json.dump(self.pipeline.get_caps(), f, indent=2)
+        logger.info(f"  ✅ Transformation caps saved: {caps_path}")
+
+        # Save scaler (critical for predictions!)
+        scaler_path = self.model_dir / "scaler.joblib"
+        joblib.dump(self.pipeline.get_scaler(), scaler_path)
+        logger.info(f"  ✅ Scaler saved: {scaler_path}")
+
         # Save metadata
         metadata = {
-            "version": self.model_version,
             "import_date": datetime.now().isoformat(),
             "source": "pickle_import",
             "model_type": model_type,
             "features_count": len(self.pipeline.get_feature_names()),
             "feature_info": feature_info,
             "preprocessing": {
-                "feature_engineering": [
-                    "stream_density",
-                    "action_density",
-                    "structure_density",
-                    "visible_content_ratio",
-                    "stream_integrity_delta"
+                "method": "Model3 - Winsorization + log1p + StandardScaler",
+                "transformations": [
+                    "Winsorization at 99th percentile (cap outliers)",
+                    "log1p transformation (fix skewness)",
+                    "StandardScaler (mean=0, std=1)"
                 ],
-                "variance_removed": list(self.pipeline.selector.VARIANCE_REMOVED),
-                "pearson_removed": list(self.pipeline.selector.PEARSON_REMOVED),
-                "target_corr_removed": list(self.pipeline.selector.TARGET_CORR_REMOVED)
+                "sparse_removed": list(self.pipeline.selector.SPARSE_REMOVED) if not self.pipeline.skip_feature_selection else [],
+                "caps_count": len(self.pipeline.get_caps()),
+                "scaler_fitted": True,
+                "n_features": self.pipeline.n_features,
+                "mode": "32-feature (no sparse removal)" if self.pipeline.skip_feature_selection else "28-feature (sparse removal)"
             },
-            "note": "Imported from pickle file. Preprocessing compatibility verified."
+            "note": "Imported from pickle file. Uses Model3.ipynb preprocessing approach."
         }
+
+        # Add notes about built-in preprocessing if detected
+        if feature_info.get('has_builtin_scaler'):
+            metadata['preprocessing']['note'] = (
+                f"Original model had built-in {feature_info['builtin_scaler_type']}, "
+                f"but we use our own StandardScaler for consistency."
+            )
 
         metadata_path = self.model_dir / "metadata.json"
         with open(metadata_path, "w") as f:
@@ -249,14 +393,20 @@ class ModelImporter:
         logger.info("MODEL IMPORT")
         logger.info("=" * 80)
 
-        # 1. Load pickle
-        model = self.load_pickle(pickle_path)
+        # 1. Load model file (pickle or joblib)
+        model = self.load_model_file(pickle_path)
+
+        # 1b. Extract model from dict if necessary
+        model = self.extract_model_from_dict(model)
+
+        # 1c. Extract classifier from Pipeline if it has built-in scaler
+        model = self.extract_classifier_from_pipeline(model)
 
         # 2. Inspect
         model_type, feature_info = self.inspect_model(model)
 
-        # 3. Verify compatibility
-        self.verify_compatibility(model, feature_info)
+        # 3. Verify compatibility (fits pipeline on dataset)
+        self.verify_compatibility(model, feature_info, test_csv)
 
         # 4. Test (optional)
         if test:
@@ -268,10 +418,9 @@ class ModelImporter:
         logger.info("\n" + "=" * 80)
         logger.info("IMPORT COMPLETE!")
         logger.info("=" * 80)
-        logger.info(f"Model version: {self.model_version}")
         logger.info(f"Model directory: {self.model_dir}")
         logger.info("\nYou can now use this model with:")
-        logger.info(f"  python src/predict.py document.pdf --version {self.model_version}")
+        logger.info(f"  python src/predict.py document.pdf")
         logger.info("=" * 80)
 
 
@@ -279,17 +428,11 @@ def main():
     """Command-line interface."""
     parser = argparse.ArgumentParser(
         description="Import trained model into pipeline",
-        epilog="Example: python src/import_model.py model.pkl --version 2.0.0"
+        epilog="Example: python src/import_model.py model.joblib --test"
     )
     parser.add_argument(
-        "pickle_path",
-        help="Path to pickle file containing the model"
-    )
-    parser.add_argument(
-        "--version",
-        "-v",
-        required=True,
-        help="Model version to assign (e.g., 2.0.0)"
+        "model_path",
+        help="Path to model file (.pkl, .pickle, or .joblib)"
     )
     parser.add_argument(
         "--test",
@@ -307,9 +450,9 @@ def main():
 
     # Run import
     try:
-        importer = ModelImporter(model_version=args.version)
+        importer = ModelImporter()
         importer.import_model(
-            pickle_path=args.pickle_path,
+            pickle_path=args.model_path,
             test=args.test,
             test_csv=args.test_csv
         )
